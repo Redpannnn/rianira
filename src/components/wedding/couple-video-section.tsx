@@ -67,7 +67,7 @@ export function CoupleVideoSection() {
   const diff = now === null ? 0 : Math.max(0, target - now);
   const days = Math.floor(diff / 86_400_000);
   const hours = Math.floor((diff % 86_400_000) / 3_600_000);
-  const minutes = Math.floor((diff % 3_600_000) / 60_000);
+  const minutes = Math.floor((diff % 60_000) / 60_000);
   const seconds = Math.floor((diff % 60_000) / 1000);
 
   const items = [
@@ -91,9 +91,19 @@ export function CoupleVideoSection() {
 
       {/* Wrapper video + overlay countdown (posisi % relatif ke video) */}
       <div className="relative z-10 w-full max-w-md">
+        {/*
+          FIX GALLERY FLASH: dimensi video terverifikasi 1080x7680 (ffprobe).
+          Tanpa aspect-ratio eksplisit, sebelum metadata video datang kotaknya
+          cuma setinggi default (~150px) — section gallery di bawahnya naik
+          mengisi viewport, jadi pas "Open Invitation" diklik yang kelihatan
+          gallery dulu, baru video. Dengan aspect-ratio eksplisit, tinggi penuh
+          video sudah dipesan sejak awal → layout tidak pernah geser, dan
+          posisi % overlay countdown tetap pas.
+        */}
         <video
           ref={videoRef}
           className="relative block h-auto w-full"
+          style={{ aspectRatio: "1080 / 7680" }}
           src={MEDIA.coupleVideo}
           autoPlay
           muted
