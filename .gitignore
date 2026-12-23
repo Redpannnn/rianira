@@ -17,8 +17,7 @@ node_modules
 /.next/
 /out/
 
-# cloudflare (opennext / wrangler)
-/.open-next/
+# cloudflare pages (next-on-pages / wrangler)
 /.wrangler/
 .dev.vars*
 
