@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
     if (!code) {
       return NextResponse.json({ ok: true, name: null });
     }
-    const client = getClient();
+    const client = await getClient();
     await ensureTables(client);
     const result = await client.execute({
       sql: "SELECT name FROM Guest WHERE code = ?",
