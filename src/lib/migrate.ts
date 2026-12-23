@@ -1,43 +1,60 @@
 /**
  * ─────────────────────────────────────────────────────────────
- *  DATABASE LAYER (contek dari github.com/Redpannnn/ngunduhmantu)
+ *  DATABASE LAYER — kompatibel Cloudflare Workers (OpenNext)
  * ─────────────────────────────────────────────────────────────
  *
- *  Pakai @libsql/client langsung (BUKAN Prisma client) supaya bisa
- *  jalan mulus di Turso + Vercel tanpa migrasi manual.
+ *  Pakai @libsql/client/web langsung (BUKAN Prisma client).
+ *  Client versi /web ini pure fetch (tanpa native binding), jadi
+ *  jalan mulus di Cloudflare Workers, Vercel, dan Node.
  *
  *  STRATEGI (urutan prioritas):
  *   1. DATABASE_URL = libsql://... → remote Turso (+ DATABASE_AUTH_TOKEN).
- *   2. DATABASE_URL = file:...     → SQLite file lokal (hanya local dev).
+ *      Di sini dipakai @libsql/client/web — kompatibel Cloudflare Workers.
+ *   2. DATABASE_URL = file:...     → SQLite file lokal (hanya local dev,
+ *      jalan di Node). Di Cloudflare/Vercel ini DITOLAK dengan pesan
+ *      yang jelas, karena filesystem serverless tidak bisa nulis file.
  *   3. Kosong/invalid              → fallback file:./db/wedding.db
- *      (HANYA di local dev. Di Vercel, fallback PASTI gagal karena
- *      filesystem serverless read-only — error lama berbunyi
- *      `ConnectionFailed("Unable to open connection to local database
- *      /var/task/db/wedding.db: 14")` yang samar. Sekarang dilempar
- *      sebagai pesan yang jelas supaya kelihatan di toast guest manager.)
+ *      (HANYA di local dev. Di Cloudflare/Vercel dilempar pesan error
+ *      yang menjelaskan solusinya.)
  *
  *  Tabel dibuat otomatis (CREATE TABLE IF NOT EXISTS) tiap kali
  *  ensureTables dipanggil di awal route handler — self-healing,
  *  nggak perlu jalankan migrasi manual, langsung aman dideploy.
+ *
+ *  PENTING: getClient() sekarang ASYNC — pemanggil wajib `await getClient()`.
  */
-import { createClient, type Client } from "@libsql/client";
-import fs from "fs";
+import { createClient, type Client } from "@libsql/client/web";
 import path from "path";
 
-const MSG_ENV_KOSONG_VERCEL =
-  "DATABASE_URL belum terbaca di deployment ini (env kosong di function). " +
-  "1) Pastikan DATABASE_URL = libsql://... (dari Turso) dan DATABASE_AUTH_TOKEN " +
-  "di-add di Vercel untuk SEMUA environment (Production + Preview). " +
-  "2) Env baru TIDAK berlaku untuk deployment lama — klik Redeploy setelah " +
-  "nambah/mengubah env, lalu buka halaman ini lagi.";
+/** Deteksi: kode ini jalan di Cloudflare Workers? */
+function isCloudflareWorkers(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    navigator.userAgent === "Cloudflare-Workers"
+  );
+}
 
-const MSG_FILE_DI_VERCEL =
-  "DATABASE_URL masih memakai file: di Vercel. Filesystem serverless Vercel " +
-  "read-only, jadi SQLite lokal tidak bisa dibuka/ditulis. Pakai Turso: " +
-  "set DATABASE_URL = libsql://... dan DATABASE_AUTH_TOKEN di Vercel, " +
-  "lalu Redeploy.";
+const MSG_ENV_KOSONG =
+  "DATABASE_URL belum terbaca di deployment ini (env kosong). " +
+  "1) Cloudflare: buka Workers & Pages → project ini → Settings → " +
+  "Variables and Secrets → tambahkan DATABASE_URL (libsql://... dari Turso) " +
+  "dan DATABASE_AUTH_TOKEN, lalu klik Redeploy. " +
+  "2) Vercel (kalau balik ke sana): add env untuk semua environment " +
+  "(Production + Preview) lalu Redeploy. " +
+  "Env baru TIDAK berlaku untuk deployment lama — selalu redeploy setelah " +
+  "nambah/mengubah env.";
 
-function resolveDbUrl(): { url: string; authToken?: string } {
+const MSG_FILE_DI_SERVERLESS =
+  "DATABASE_URL masih memakai file: (SQLite lokal). Filesystem Cloudflare " +
+  "Workers/Vercel tidak bisa membuka/menulis file SQLite. Pakai Turso: set " +
+  "DATABASE_URL = libsql://... dan DATABASE_AUTH_TOKEN di Settings → " +
+  "Variables and Secrets (atau di Vercel: Environment Variables), lalu Redeploy.";
+
+function resolveDbUrl(): {
+  url: string;
+  authToken?: string;
+  isFile: boolean;
+} {
   const raw = (process.env.DATABASE_URL ?? "").trim();
   const valid =
     raw &&
@@ -49,67 +66,83 @@ function resolveDbUrl(): { url: string; authToken?: string } {
       raw.startsWith("file:"));
 
   if (valid) {
-    // Remote Turso / libsql server
+    // Remote Turso / libsql server — ini jalur utama production.
     if (
       raw.startsWith("libsql:") ||
       raw.startsWith("http:") ||
       raw.startsWith("https:")
     ) {
-      return { url: raw, authToken: process.env.DATABASE_AUTH_TOKEN };
+      return {
+        url: raw,
+        authToken: process.env.DATABASE_AUTH_TOKEN,
+        isFile: false,
+      };
     }
-    // file: — di Vercel pasti gagal (read-only), kasih pesan yang jelas.
-    if (process.env.VERCEL) {
-      throw new Error(MSG_FILE_DI_VERCEL);
+    // file: — di serverless pasti gagal, kasih pesan yang jelas.
+    if (isCloudflareWorkers() || process.env.VERCEL) {
+      throw new Error(MSG_FILE_DI_SERVERLESS);
     }
     // file: — kalau relative, arahkan ke folder db/ (khusus local dev)
     const filePath = raw.slice("file:".length);
     if (filePath && !path.isAbsolute(filePath)) {
-      const dir = path.resolve(process.cwd(), "db");
-      try {
-        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      } catch {
-        // ignore
-      }
-      return { url: `file:${path.join(dir, filePath)}` };
+      return {
+        url: `file:${path.resolve(process.cwd(), "db", filePath)}`,
+        isFile: true,
+      };
     }
-    return { url: raw };
+    return { url: raw, isFile: true };
   }
 
-  // Fallback: SQLite file lokal di folder db/.
-  // Di Vercel fallback ini PASTI gagal (filesystem read-only, error
-  // sqlite "…: 14") — lebih baik lempar pesan yang menjelaskan solusinya.
-  if (process.env.VERCEL) {
-    throw new Error(MSG_ENV_KOSONG_VERCEL);
+  // Fallback: SQLite file lokal di folder db/ — HANYA local dev (Node).
+  if (isCloudflareWorkers() || process.env.VERCEL) {
+    throw new Error(MSG_ENV_KOSONG);
   }
 
-  const dir = path.resolve(process.cwd(), "db");
-  try {
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  } catch {
-    // ignore
+  return {
+    url: `file:${path.resolve(process.cwd(), "db", "wedding.db")}`,
+    isFile: true,
+  };
+}
+
+async function createSingletonClient(): Promise<Client> {
+  const { url, authToken, isFile } = resolveDbUrl();
+  console.log(
+    "[db] Using",
+    isFile ? "SQLite (local file)" : "Turso/libsql (remote)",
+    url.replace(/:\/\/[^@]*/, "://***")
+  );
+
+  if (isFile) {
+    // Local dev di Node saja — file: tidak didukung client /web.
+    // @libsql/client (node) di-external-kan via serverExternalPackages,
+    // jadi tidak pernah ikut ter-bundle ke worker Cloudflare.
+    const nodeClient = await import("@libsql/client");
+    return nodeClient.createClient({ url, authToken }) as Client;
   }
-  return { url: `file:${path.join(dir, "wedding.db")}` };
+
+  // Remote (Turso) — @libsql/client/web: pure fetch, kompatibel
+  // Cloudflare Workers, Vercel, dan Node.
+  return createClient({ url, authToken });
 }
 
 const globalForLibsql = globalThis as unknown as {
-  __weddingLibsqlClient: Client | undefined;
+  __weddingLibsqlClient?: Client;
+  __weddingLibsqlClientPromise?: Promise<Client>;
 };
 
-/** Singleton @libsql/client — aman untuk Turso & file lokal. */
-export function getClient(): Client {
-  if (globalForLibsql.__weddingLibsqlClient) {
-    return globalForLibsql.__weddingLibsqlClient;
+/** Singleton @libsql/client (web) — aman untuk Turso & Cloudflare. ASYNC. */
+export async function getClient(): Promise<Client> {
+  const cached = globalForLibsql.__weddingLibsqlClient;
+  if (cached) return cached;
+  if (!globalForLibsql.__weddingLibsqlClientPromise) {
+    globalForLibsql.__weddingLibsqlClientPromise = createSingletonClient().then(
+      (client) => {
+        globalForLibsql.__weddingLibsqlClient = client;
+        return client;
+      }
+    );
   }
-  const { url, authToken } = resolveDbUrl();
-  const isRemote = !url.startsWith("file:");
-  console.log(
-    "[db] Using",
-    isRemote ? "Turso/libsql (remote)" : "SQLite (local file)",
-    url.replace(/:\/\/[^@]*/, "://***")
-  );
-  const client = createClient({ url, authToken });
-  globalForLibsql.__weddingLibsqlClient = client;
-  return client;
+  return globalForLibsql.__weddingLibsqlClientPromise;
 }
 
 /** Cuid-like id generator. */
