@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
+import { MEDIA } from "@/lib/wedding-config";
 
 /*
   PENTING (fix deploy Vercel):
@@ -47,6 +48,27 @@ export default function RootLayout({
         <link
           href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Geist:wght@100..900&family=Geist+Mono:wght@100..900&family=Great+Vibes&display=swap"
           rel="stylesheet"
+        />
+        {/*
+          FIX KEDIPAN AWAL: gambar opening (cover) di-preload sejak HTML
+          ke-parse — bukan nunggu React hydration selesai. Dulu gambar ini
+          baru mulai didownload SAAT cover dirender (raw.githubusercontent
+          lumayan lambat), jadi overlay cover sempat transparan dan konten
+          di bawahnya (video couple / gallery) kelihatan sebentar sebelum
+          slide opening muncul.
+        */}
+        <link rel="preload" as="image" href={MEDIA.opening} />
+        {/*
+          FIX SCROLL LONCAT: matikan scroll restoration SEBELUM React jalan.
+          Tanpa ini, browser bisa memulihkan posisi scroll lama (misal di
+          section gallery dari kunjungan sebelumnya) beberapa detik sebelum
+          efek scrollTo(0,0) di WeddingRoot sempat dieksekusi.
+        */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              'try{if("scrollRestoration" in window.history){window.history.scrollRestoration="manual"}}catch(e){}',
+          }}
         />
       </head>
       <body className="antialiased bg-[#efe6d6] text-foreground">
