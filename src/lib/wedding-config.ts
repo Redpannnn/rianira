@@ -22,7 +22,7 @@ export const MEDIA = {
   opening:
     "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/OPENING.webp",
   coupleVideo:
-    "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/MIX.mp4",
+    "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/MIX.webp",
   event:
     "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/EVENT.webp",
   closing:
