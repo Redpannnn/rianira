@@ -10,7 +10,7 @@ import {
 /** GET /api/guests — daftar semua tamu. */
 export async function GET() {
   try {
-    const client = getClient();
+    const client = await getClient();
     await ensureTables(client);
     const result = await client.execute(
       "SELECT id, code, name, createdAt FROM Guest ORDER BY createdAt DESC"
@@ -35,7 +35,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const client = getClient();
+    const client = await getClient();
     await ensureTables(client);
 
     // ── Bulk mode ──
@@ -116,7 +116,7 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const client = getClient();
+    const client = await getClient();
     await ensureTables(client);
     const existing = await client.execute({
       sql: "SELECT id, code FROM Guest WHERE id = ?",
@@ -176,7 +176,7 @@ export async function DELETE(req: NextRequest) {
         { status: 400 }
       );
     }
-    const client = getClient();
+    const client = await getClient();
     await ensureTables(client);
     await client.execute({ sql: "DELETE FROM Guest WHERE id = ?", args: [id] });
     return NextResponse.json({ ok: true });
