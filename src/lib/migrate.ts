@@ -1,60 +1,56 @@
 /**
  * ─────────────────────────────────────────────────────────────
- *  DATABASE LAYER — kompatibel Cloudflare Workers (OpenNext)
+ *  DATABASE LAYER — kompatibel Cloudflare Pages (next-on-pages)
  * ─────────────────────────────────────────────────────────────
  *
  *  Pakai @libsql/client/web langsung (BUKAN Prisma client).
  *  Client versi /web ini pure fetch (tanpa native binding), jadi
- *  jalan mulus di Cloudflare Workers, Vercel, dan Node.
+ *  jalan mulus di runtime Edge Cloudflare Pages, Vercel, dan Node.
  *
- *  STRATEGI (urutan prioritas):
- *   1. DATABASE_URL = libsql://... → remote Turso (+ DATABASE_AUTH_TOKEN).
- *      Di sini dipakai @libsql/client/web — kompatibel Cloudflare Workers.
- *   2. DATABASE_URL = file:...     → SQLite file lokal (hanya local dev,
- *      jalan di Node). Di Cloudflare/Vercel ini DITOLAK dengan pesan
- *      yang jelas, karena filesystem serverless tidak bisa nulis file.
- *   3. Kosong/invalid              → fallback file:./db/wedding.db
- *      (HANYA di local dev. Di Cloudflare/Vercel dilempar pesan error
- *      yang menjelaskan solusinya.)
+ *  SEMUA route API di project ini berjalan di runtime "edge"
+ *  (wajib untuk adapter next-on-pages), jadi:
+ *   • Hanya url remote (libsql:// / https://) yang didukung.
+ *   • Fallback SQLite lokal (file:) SUDAH TIDAK ADA — file: tidak
+ *     didukung client /web dan filesystem edge tidak bisa menulis.
+ *   • Konsekuensi: local dev (`next dev`) juga butuh kredensial
+ *     Turso — isi file .env.local dengan DATABASE_URL +
+ *     DATABASE_AUTH_TOKEN sebelum `bun run dev`.
  *
  *  Tabel dibuat otomatis (CREATE TABLE IF NOT EXISTS) tiap kali
  *  ensureTables dipanggil di awal route handler — self-healing,
  *  nggak perlu jalankan migrasi manual, langsung aman dideploy.
- *
- *  PENTING: getClient() sekarang ASYNC — pemanggil wajib `await getClient()`.
  */
 import { createClient, type Client } from "@libsql/client/web";
-import path from "path";
 
-/** Deteksi: kode ini jalan di Cloudflare Workers? */
-function isCloudflareWorkers(): boolean {
+/** Deteksi: kode ini jalan di Cloudflare (Pages Functions / Workers)? */
+function isCloudflareRuntime(): boolean {
   return (
     typeof navigator !== "undefined" &&
     navigator.userAgent === "Cloudflare-Workers"
   );
 }
 
-const MSG_ENV_KOSONG =
+const MSG_ENV_KOSONG_CLOUDFLARE =
   "DATABASE_URL belum terbaca di deployment ini (env kosong). " +
-  "1) Cloudflare: buka Workers & Pages → project ini → Settings → " +
-  "Variables and Secrets → tambahkan DATABASE_URL (libsql://... dari Turso) " +
-  "dan DATABASE_AUTH_TOKEN, lalu klik Redeploy. " +
-  "2) Vercel (kalau balik ke sana): add env untuk semua environment " +
-  "(Production + Preview) lalu Redeploy. " +
+  "1) Di Cloudflare Pages: Settings → Environment variables → tambahkan " +
+  "DATABASE_URL (libsql://... dari Turso) dan DATABASE_AUTH_TOKEN untuk " +
+  "Production DAN Preview, lalu klik Retry deployment / deploy ulang. " +
   "Env baru TIDAK berlaku untuk deployment lama — selalu redeploy setelah " +
   "nambah/mengubah env.";
 
-const MSG_FILE_DI_SERVERLESS =
-  "DATABASE_URL masih memakai file: (SQLite lokal). Filesystem Cloudflare " +
-  "Workers/Vercel tidak bisa membuka/menulis file SQLite. Pakai Turso: set " +
-  "DATABASE_URL = libsql://... dan DATABASE_AUTH_TOKEN di Settings → " +
-  "Variables and Secrets (atau di Vercel: Environment Variables), lalu Redeploy.";
+const MSG_ENV_KOSONG_LOCAL =
+  "DATABASE_URL belum terbaca saat local dev. Karena semua route API " +
+  "memakai runtime edge, SQLite lokal (file:) tidak lagi didukung — " +
+  "buat file .env.local di root project berisi DATABASE_URL " +
+  "(libsql://... dari Turso) dan DATABASE_AUTH_TOKEN, lalu restart " +
+  "`bun run dev`.";
 
-function resolveDbUrl(): {
-  url: string;
-  authToken?: string;
-  isFile: boolean;
-} {
+const MSG_FILE_TIDAK_DIDUKUNG =
+  "DATABASE_URL memakai file: (SQLite lokal) — tidak didukung di runtime " +
+  "edge (Cloudflare Pages) dan tidak didukung @libsql/client/web. Pakai " +
+  "Turso: DATABASE_URL = libsql://... + DATABASE_AUTH_TOKEN.";
+
+function resolveDbUrl(): { url: string; authToken?: string } {
   const raw = (process.env.DATABASE_URL ?? "").trim();
   const valid =
     raw &&
@@ -66,83 +62,44 @@ function resolveDbUrl(): {
       raw.startsWith("file:"));
 
   if (valid) {
-    // Remote Turso / libsql server — ini jalur utama production.
+    // Remote Turso / libsql server — jalur utama, satu-satunya yang didukung.
     if (
       raw.startsWith("libsql:") ||
       raw.startsWith("http:") ||
       raw.startsWith("https:")
     ) {
-      return {
-        url: raw,
-        authToken: process.env.DATABASE_AUTH_TOKEN,
-        isFile: false,
-      };
+      return { url: raw, authToken: process.env.DATABASE_AUTH_TOKEN };
     }
-    // file: — di serverless pasti gagal, kasih pesan yang jelas.
-    if (isCloudflareWorkers() || process.env.VERCEL) {
-      throw new Error(MSG_FILE_DI_SERVERLESS);
-    }
-    // file: — kalau relative, arahkan ke folder db/ (khusus local dev)
-    const filePath = raw.slice("file:".length);
-    if (filePath && !path.isAbsolute(filePath)) {
-      return {
-        url: `file:${path.resolve(process.cwd(), "db", filePath)}`,
-        isFile: true,
-      };
-    }
-    return { url: raw, isFile: true };
+    // file: — tidak didukung di edge (lokal maupun serverless).
+    throw new Error(MSG_FILE_TIDAK_DIDUKUNG);
   }
 
-  // Fallback: SQLite file lokal di folder db/ — HANYA local dev (Node).
-  if (isCloudflareWorkers() || process.env.VERCEL) {
-    throw new Error(MSG_ENV_KOSONG);
+  // Env kosong/invalid — pesan berbeda antara deployment dan local dev.
+  if (isCloudflareRuntime() || process.env.VERCEL) {
+    throw new Error(MSG_ENV_KOSONG_CLOUDFLARE);
   }
-
-  return {
-    url: `file:${path.resolve(process.cwd(), "db", "wedding.db")}`,
-    isFile: true,
-  };
-}
-
-async function createSingletonClient(): Promise<Client> {
-  const { url, authToken, isFile } = resolveDbUrl();
-  console.log(
-    "[db] Using",
-    isFile ? "SQLite (local file)" : "Turso/libsql (remote)",
-    url.replace(/:\/\/[^@]*/, "://***")
-  );
-
-  if (isFile) {
-    // Local dev di Node saja — file: tidak didukung client /web.
-    // @libsql/client (node) di-external-kan via serverExternalPackages,
-    // jadi tidak pernah ikut ter-bundle ke worker Cloudflare.
-    const nodeClient = await import("@libsql/client");
-    return nodeClient.createClient({ url, authToken }) as Client;
-  }
-
-  // Remote (Turso) — @libsql/client/web: pure fetch, kompatibel
-  // Cloudflare Workers, Vercel, dan Node.
-  return createClient({ url, authToken });
+  throw new Error(MSG_ENV_KOSONG_LOCAL);
 }
 
 const globalForLibsql = globalThis as unknown as {
   __weddingLibsqlClient?: Client;
-  __weddingLibsqlClientPromise?: Promise<Client>;
 };
 
-/** Singleton @libsql/client (web) — aman untuk Turso & Cloudflare. ASYNC. */
-export async function getClient(): Promise<Client> {
-  const cached = globalForLibsql.__weddingLibsqlClient;
-  if (cached) return cached;
-  if (!globalForLibsql.__weddingLibsqlClientPromise) {
-    globalForLibsql.__weddingLibsqlClientPromise = createSingletonClient().then(
-      (client) => {
-        globalForLibsql.__weddingLibsqlClient = client;
-        return client;
-      }
-    );
+/** Singleton @libsql/client/web — sinkron, aman untuk Turso & Pages edge. */
+export function getClient(): Client {
+  if (globalForLibsql.__weddingLibsqlClient) {
+    return globalForLibsql.__weddingLibsqlClient;
   }
-  return globalForLibsql.__weddingLibsqlClientPromise;
+  const { url, authToken } = resolveDbUrl();
+  const isRemote = !url.startsWith("file:");
+  console.log(
+    "[db] Using",
+    isRemote ? "Turso/libsql (remote)" : "SQLite (local file)",
+    url.replace(/:\/\/[^@]*/, "://***")
+  );
+  const client = createClient({ url, authToken });
+  globalForLibsql.__weddingLibsqlClient = client;
+  return client;
 }
 
 /** Cuid-like id generator. */
