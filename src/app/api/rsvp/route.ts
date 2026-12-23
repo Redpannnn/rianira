@@ -4,7 +4,7 @@ import { getClient, genId, ensureTables } from "@/lib/migrate";
 /** GET /api/rsvp — daftar RSVP & doa (terbaru dulu). */
 export async function GET() {
   try {
-    const client = getClient();
+    const client = await getClient();
     await ensureTables(client);
     const result = await client.execute(
       "SELECT id, name, attendance, count, message, createdAt FROM Rsvp ORDER BY createdAt DESC LIMIT 200"
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     const allowed = ["hadir", "tidak", "ragu"];
     const attendance = allowed.includes(attendanceRaw) ? attendanceRaw : "ragu";
 
-    const client = getClient();
+    const client = await getClient();
     await ensureTables(client);
     const id = genId();
     await client.execute({
