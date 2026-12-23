@@ -20,13 +20,13 @@ export const IMAGES = {
 // jadi — tidak perlu host sendiri). Nama tamu di cover diisi lewat ?to=kode.
 export const MEDIA = {
   opening:
-    "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/OPENING.jpg",
+    "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/OPENING.webp",
   coupleVideo:
-    "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/COUPLEP2.mp4",
+    "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/MIX.mp4",
   event:
-    "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/EVENT.jpg",
+    "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/EVENT.webp",
   closing:
-    "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/CLOSING.jpg",
+    "https://raw.githubusercontent.com/Redpannnn/aset-memoraa/main/IRA-RIAN/CLOSING.webp",
 } as const;
 
 // Lagu latar: mulai autoplay tepat setelah tombol "Open Invitation" diklik
