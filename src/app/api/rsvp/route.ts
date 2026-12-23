@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClient, genId, ensureTables } from "@/lib/migrate";
 
+// Wajib untuk Cloudflare Pages (next-on-pages): route dinamis harus edge.
+export const runtime = "edge";
+
 /** GET /api/rsvp — daftar RSVP & doa (terbaru dulu). */
 export async function GET() {
   try {
