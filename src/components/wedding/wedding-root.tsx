@@ -165,7 +165,7 @@ function Invitation() {
         {!opened && (
           <motion.div
             key="cover-overlay"
-            className="fixed inset-0 z-50"
+            className="fixed inset-0 z-50 bg-[#efe6d6]"
             initial={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.6, ease: "easeOut" }}
