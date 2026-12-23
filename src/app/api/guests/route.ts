@@ -7,6 +7,9 @@ import {
   uniqueCode,
 } from "@/lib/migrate";
 
+// Wajib untuk Cloudflare Pages (next-on-pages): route dinamis harus edge.
+export const runtime = "edge";
+
 /** GET /api/guests — daftar semua tamu. */
 export async function GET() {
   try {
