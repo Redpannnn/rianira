@@ -15,10 +15,16 @@ const nextConfig: NextConfig = {
         pathname: "/Redpannnn/aset-memoraa/**",
       },
     ],
+    // Optimasi gambar bawaan Next.js memakai `sharp` (native module),
+    // yang TIDAK bisa jalan di Cloudflare Workers. Set unoptimized supaya
+    // <Image> merender <img> biasa — gambar tetap tampil normal
+    // langsung dari raw.githubusercontent.com.
+    unoptimized: true,
   },
-  // Driver adapter libsql (Turso) punya native binding — jangan di-bundle,
-  // biarin di-require langsung dari node_modules saat runtime.
-  serverExternalPackages: ["@libsql/client", "@prisma/adapter-libsql"],
+  // Driver libsql versi node punya native binding — jangan di-bundle,
+  // cukup di-require langsung dari node_modules saat LOCAL DEV saja.
+  // Di Cloudflare production pakai @libsql/client/web (pure fetch).
+  serverExternalPackages: ["@libsql/client"],
 };
 
 export default nextConfig;
