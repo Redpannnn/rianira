@@ -17,6 +17,11 @@ node_modules
 /.next/
 /out/
 
+# cloudflare (opennext / wrangler)
+/.open-next/
+/.wrangler/
+.dev.vars*
+
 # production
 /build
 
