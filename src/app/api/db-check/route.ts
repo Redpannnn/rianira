@@ -17,6 +17,9 @@ import { NextResponse } from "next/server";
  * Setelah masalah beres, route ini boleh dihapus tanpa efek apa pun.
  */
 
+// Wajib untuk Cloudflare Pages (next-on-pages): route dinamis harus edge.
+export const runtime = "edge";
+
 export const dynamic = "force-dynamic";
 
 function maskHost(raw: string): string {
